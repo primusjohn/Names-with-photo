@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Team Roster Collection Form</title>
+  <style>
+    :root { --bg:#0f172a; --panel:#111827; --card:#1f2937; --text:#e5e7eb; --muted:#9ca3af; --accent:#22c55e; --accent-2:#60a5fa; --danger:#ef4444; }
+    * { box-sizing:border-box }
+    body { margin:0; background: radial-gradient(1200px 600px at 10% -10%, #1e293b 0%, var(--bg) 45%), var(--bg); color:var(--text); font-family: Inter, system-ui, sans-serif; }
+    .container { max-width: 900px; margin: 40px auto; padding: 16px; }
+    .panel { background: linear-gradient(180deg, #0b1220, var(--panel)); border:1px solid #1f2937; box-shadow:0 20px 60px rgba(0,0,0,.5); border-radius:18px; padding:28px; }
+    h1 { margin:0 0 6px; font-size:28px; }
+    p { margin:0 0 18px; color:var(--muted); }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+    .row { display:grid; grid-template-columns:1fr; gap:12px; }
+    @media (max-width:720px){ .grid{ grid-template-columns:1fr } }
+
+    label { font-size:14px; color:var(--text); }
+    input { width:100%; background:#0b1220; color:var(--text); border:1px solid #263043; border-radius:12px; padding:12px 14px; }
+    input:focus { border-color:var(--accent-2); box-shadow:0 0 0 3px rgba(96,165,250,.15); }
+
+    .card { background: linear-gradient(180deg, #121a2b, var(--card)); border:1px solid #243045; border-radius:16px; padding:16px; margin-top:10px; }
+    .member-row { display:grid; grid-template-columns: 1fr 1fr 1fr auto; gap:10px; align-items:end; }
+
+    .btn { border:1px solid transparent; background:var(--accent-2); color:#07111f; font-weight:600; padding:10px 14px; border-radius:12px; cursor:pointer; }
+    .btn.secondary { background:transparent; border-color:#334155; color:var(--text); }
+    .btn.danger { background:var(--danger); color:white; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:18px; }
+
+    .pill { display:inline-flex; align-items:center; gap:8px; background:#0b1220; border:1px dashed #263043; color:var(--muted); padding:8px 12px; border-radius:999px; font-size:13px; }
+    .success { background:#052e1a; border:1px solid #14532d; color:#bbf7d0; padding:12px 14px; border-radius:12px; margin-top:14px; display:none; }
+    .error { background:#3b0a0a; border:1px solid #7f1d1d; color:#fecaca; padding:12px 14px; border-radius:12px; margin-top:14px; display:none; }
+    .required::after { content:" *"; color:var(--danger) }
+    .footer { margin-top:26px; font-size:12px; color:var(--muted) }
+    .divider { height:1px; background:#253046; margin:16px 0 }
+    .hint { font-size:12px; color:var(--muted); margin-top:4px }
+    .preview { width:72px; height:72px; border-radius:8px; object-fit:cover; border:1px solid #263043; display:none }
+  </style>
+<script>
+  // Use your deployed /exec URL
+  const ENDPOINT_URL = "https://script.google.com/macros/s/AKfycbxOOGGvQYSM2fyD0E2O4irH5wntB8zh4tyyvHa5ILGk6BeN1LytSKZdyt-uuXNwolr_/exec";
+</script>
+</head>
+<body>
+  <div class="container">
+    <div class="panel">
+      <h1>Team Roster Collection</h1>
+      <p>Fill this form to submit your team roster. Data can go directly into a connected Google Sheet. You can also upload photos for the SMD and each MD.</p>
+
+      <div class="pill" id="connStatus">Offline check: <span id="connText">…</span></div>
+
+      <form id="rosterForm" class="row">
+        <div class="grid">
+          <div>
+            <label for="leaderName" class="required">SMD Name</label>
+            <input id="leaderName" name="leaderName" placeholder="e.g., Priya Nair" required />
+          </div>
+          <div>
+            <label for="leaderEmail">SMD Email (optional)</label>
+            <input id="leaderEmail" name="leaderEmail" placeholder="name@company.com" type="email" />
+          </div>
+        </div>
+        <div class="grid">
+          <div>
+            <label for="leaderPhoto">SMD Photo (optional)</label>
+            <input id="leaderPhoto" name="leaderPhoto" type="file" accept="image/*" />
+            <div class="hint">JPEG/PNG, we’ll resize to ~1200px max for upload.</div>
+            <img id="leaderPreview" class="preview" alt="SMD preview" />
+          </div>
+        </div>
+
+        <div class="divider"></div>
+        <label class="required">MD Name & Photo</label>
+        <div id="members" class="card"></div>
+        <div class="actions">
+          <button type="button" id="addMember" class="btn secondary">+ Add MD</button>
+          <button type="button" id="addFive" class="btn secondary">+5 Rows</button>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn">Submit</button>
+        </div>
+        <div id="success" class="success">✅ Submitted! Thank you.</div>
+        <div id="error" class="error">⚠️ Something went wrong. Please try again.</div>
+      </form>
+
+      <div class="divider"></div>
+      <details>
+        <summary><strong>Optional: Apps Script to connect Google Sheets (with Drive image upload)</strong></summary>
+        <pre style="white-space:pre-wrap; background:#0b1220; border:1px solid #263043; padding:12px; border-radius:12px; color:#cbd5e1">
+/**
+ * Roster Web App (Photos supported)
+ * - Appends one row per MD
+ * - Saves SMD/MD photos to Drive folder "Roster Uploads"
+ * - Keeps files PRIVATE (do not auto-share with link)
+ *
+ * IMPORTANT DEPLOY SETTINGS:
+ *   - Execute as: Me
+ *   - Who has access: Anyone (or your domain)
+ *   - Deployment URL must match the one in the HTML: https://script.google.com/macros/s/AKfycbxOOGGvQYSM2fyD0E2O4irH5wntB8zh4tyyvHa5ILGk6BeN1LytSKZdyt-uuXNwolr_/exec
+ */
+function doPost(e) {
+  const SHEET_NAME = 'Sheet1';
+  const ROOT_FOLDER_NAME = 'Roster Uploads';
+  const HEADERS = ['Timestamp','SMD Name','SMD Email','SMD Photo URL','MD Name','MD Email','MD Photo URL'];
+  const MAKE_FILES_LINK_VIEWABLE = false;
+
+  const ss = SpreadsheetApp.getActive();
+  const sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(HEADERS);
+  } else {
+    const existing = sheet.getRange(1,1,1,HEADERS.length).getValues()[0];
+    if (existing.join('').trim() === '') sheet.getRange(1,1,1,HEADERS.length).setValues([HEADERS]);
+  }
+
+  let data;
+  try { data = JSON.parse(e.postData.contents); }
+  catch (_) { return _json({ ok:false, error:'Invalid JSON body' }); }
+
+  const leaderName = (data.leaderName||'').trim();
+  const leaderEmail = (data.leaderEmail||'').trim();
+  const leaderPhotoData = data.leaderPhotoData || null;
+  const members = Array.isArray(data.members) ? data.members : [];
+  if (!leaderName || members.length === 0) {
+    return _json({ ok:false, error:'Required: SMD name and at least one MD' });
+  }
+
+  const root = getOrCreateFolder_(ROOT_FOLDER_NAME);
+  // create/find subfolder for this SMD
+  const safeName = leaderName.replace(/[^a-z0-9_\-]/gi,'_');
+  const subFolder = getOrCreateSubFolder_(root, safeName);
+
+  const ts = new Date();
+
+  let leaderPhotoUrl = '';
+  if (leaderPhotoData) {
+    try {
+      leaderPhotoUrl = saveDataUrlToDrive_(subFolder, leaderPhotoData, 'SMD_' + Date.now(), MAKE_FILES_LINK_VIEWABLE);
+    } catch (_) { leaderPhotoUrl = ''; }
+  }
+
+  const rows = members.map((m, idx) => {
+    const mdName = m && m.name ? String(m.name).trim() : '';
+    const mdEmail = m && m.email ? String(m.email).trim() : '';
+    let mdPhotoUrl = '';
+    if (m && m.photoData) {
+      try {
+        mdPhotoUrl = saveDataUrlToDrive_(subFolder, m.photoData, 'MD_' + Date.now() + '_' + idx, MAKE_FILES_LINK_VIEWABLE);
+      } catch (_) { mdPhotoUrl = ''; }
+    }
+    return [ts, leaderName, leaderEmail, leaderPhotoUrl, mdName, mdEmail, mdPhotoUrl];
+  });
+
+  if (rows.length) sheet.getRange(sheet.getLastRow()+1, 1, rows.length, HEADERS.length).setValues(rows);
+  return _json({ ok:true, inserted: rows.length });
+}
+
+function doGet(){ return _json({ ok:true, message:'Roster Web App is running' }); }
+
+function getOrCreateFolder_(name){
+  const it = DriveApp.getFoldersByName(name);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(name);
+}
+
+function saveDataUrlToDrive_(folder, dataUrl, baseName, makeLinkViewable){
+  // dataUrl like "data:image/jpeg;base64,..."
+  const parts = String(dataUrl).split(',');
+  if (parts.length < 2) return '';
+  const meta = parts[0];
+  const b64 = parts[1];
+  const mime = (meta.match(/data:(.*?);base64/)||[])[1] || 'image/jpeg';
+  const ext = mime.indexOf('png')>-1 ? 'png' : 'jpg';
+  const bytes = Utilities.base64Decode(b64);
+  const blob = Utilities.newBlob(bytes, mime, baseName + '.' + ext);
+  const file = folder.createFile(blob);
+  file.setDescription('Uploaded by Roster Web App ' + new Date().toISOString());
+  if (makeLinkViewable) {
+    try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+  }
+  return file.getUrl();
+}
+
+function _json(obj){
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+        </pre>
+      </details>
+
+      <p class="footer">This page runs entirely in your browser. No cookies or trackers.</p>
+    </div>
+  </div>
+
+  <script>
+  // === START OF SCRIPT ===
+  const connText = document.getElementById('connText');
+  function updateConn(){ if (connText) connText.textContent = navigator.onLine ? 'Online' : 'Offline'; }
+  window.addEventListener('online', updateConn); window.addEventListener('offline', updateConn); updateConn();
+
+  const membersEl = document.getElementById('members');
+  const addBtn = document.getElementById('addMember');
+  const addFiveBtn = document.getElementById('addFive');
+  const form = document.getElementById('rosterForm');
+  const success = document.getElementById('success');
+  const errorBox = document.getElementById('error');
+  const leaderPhotoInput = document.getElementById('leaderPhoto');
+  const leaderPreview = document.getElementById('leaderPreview');
+
+  // ---------- Image helpers ----------
+  function readFileAsDataURL(file){
+    return new Promise((resolve, reject)=>{ const fr = new FileReader(); fr.onload=()=>resolve(fr.result); fr.onerror=reject; fr.readAsDataURL(file); });
+  }
+  async function compressImage(file, maxDim=1200, quality=0.85){
+    const dataUrl = await readFileAsDataURL(file);
+    const img = new Image();
+    await new Promise((res, rej)=>{ img.onload=res; img.onerror=rej; img.src=dataUrl; });
+    const w = img.width, h = img.height; const scale = Math.min(1, maxDim/Math.max(w,h));
+    const cw = Math.round(w*scale), ch = Math.round(h*scale);
+    const canvas = document.createElement('canvas'); canvas.width=cw; canvas.height=ch;
+    const ctx = canvas.getContext('2d'); ctx.drawImage(img,0,0,cw,ch);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  // Leader photo preview
+  leaderPhotoInput.addEventListener('change', async ()=>{
+    const f = leaderPhotoInput.files && leaderPhotoInput.files[0];
+    if (!f) { leaderPreview.style.display='none'; leaderPreview.src=''; return; }
+    const d = await compressImage(f, 1000, 0.85);
+    leaderPreview.src = d; leaderPreview.style.display='inline-block';
+    leaderPhotoInput.dataset.dataurl = d; // stash for payload
+  });
+
+  function createMemberRow(){
+    const row = document.createElement('div');
+    row.className = 'member-row';
+    const uid = 'mdp_' + Math.random().toString(36).slice(2);
+    row.innerHTML = `
+      <div>
+        <label>MD Name</label>
+        <input name="memberName" placeholder="e.g., Dr. Alex Mathew" required />
+      </div>
+      <div>
+        <label>MD Email (optional)</label>
+        <input name="memberEmail" placeholder="alex@company.com" type="email" />
+      </div>
+      <div>
+        <label for="${uid}">MD Photo (optional)</label>
+        <input id="${uid}" name="memberPhoto" type="file" accept="image/*" />
+        <img class="preview" alt="MD preview" />
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn danger" data-remove>Remove</button>
+      </div>`;
+
+    // Wire up preview/resize for this row
+    const fileInput = row.querySelector('input[name="memberPhoto"]');
+    const preview = row.querySelector('.preview');
+    fileInput.addEventListener('change', async ()=>{
+      const f = fileInput.files && fileInput.files[0];
+      if (!f) { preview.style.display='none'; preview.src=''; delete fileInput.dataset.dataurl; return; }
+      const d = await compressImage(f, 1000, 0.85);
+      preview.src = d; preview.style.display='inline-block';
+      fileInput.dataset.dataurl = d; // stash for payload
+    });
+    return row;
+  }
+
+  function ensureAtLeastOneRow(){ if (!membersEl.children.length) membersEl.appendChild(createMemberRow()); }
+
+  addBtn.addEventListener('click', ()=> membersEl.appendChild(createMemberRow()));
+  addFiveBtn.addEventListener('click', ()=> { for (let i=0;i<5;i++) membersEl.appendChild(createMemberRow()); });
+
+  membersEl.addEventListener('click', (e)=>{
+    const btn = e.target.closest('button'); if (!btn) return;
+    if (btn.hasAttribute('data-remove')) btn.closest('.member-row').remove();
+    ensureAtLeastOneRow();
+  });
+
+  ensureAtLeastOneRow();
+
+  // ---------- Payload collection ----------
+  async function collectData(){
+    const leaderName = document.getElementById('leaderName').value.trim();
+    const leaderEmail = document.getElementById('leaderEmail').value.trim();
+    const leaderPhotoData = leaderPhotoInput.dataset.dataurl || null;
+
+    const memberRows = [...membersEl.querySelectorAll('.member-row')];
+    const members = memberRows.map(r => {
+      const name = r.querySelector('input[name="memberName"]').value.trim();
+      const email = r.querySelector('input[name="memberEmail"]').value.trim();
+      const photoInput = r.querySelector('input[name="memberPhoto"]');
+      const photoData = photoInput.dataset.dataurl || null;
+      return name ? { name, email, photoData } : null;
+    }).filter(Boolean);
+
+    return { leaderName, leaderEmail, leaderPhotoData, members };
+  }
+
+  // ---------- POST helper (text/plain to avoid preflight) ----------
+  async function postToSheet(data){
+    const controller = new AbortController(); const t = setTimeout(()=>controller.abort(), 20000);
+    try {
+      const resp = await fetch(ENDPOINT_URL, {
+        method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(data), signal: controller.signal
+      });
+      clearTimeout(t);
+      let json=null; try { json = await resp.json(); } catch(_) {}
+      if (resp.ok && (!json || json.ok !== false)) return { ok:true, mode:'standard' };
+      return { ok:false, error:'HTTP '+resp.status };
+    } catch (err) {
+      clearTimeout(t);
+      // Fallback fire-and-forget; user should verify in Sheet
+      try {
+        await fetch(ENDPOINT_URL, { method:'POST', mode:'no-cors', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(data) });
+        return { ok:true, mode:'fallback' };
+      } catch (err2) {
+        return { ok:false, error:String(err2 && err2.message || err && err.message || 'Network error') };
+      }
+    }
+  }
+
+  // ---------- Submit handler ----------
+  form.addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    success.style.display='none'; errorBox.style.display='none';
+    if (!navigator.onLine) { alert('You seem to be offline. Please reconnect and try again.'); return; }
+
+    const data = await collectData();
+    if (!data.leaderName) { alert('Please enter the SMD Name.'); return; }
+    if (!data.members.length) { alert('Please add at least one MD.'); return; }
+
+    const result = await postToSheet(data);
+    if (result.ok) {
+      success.textContent = result.mode==='fallback' ? '✅ Submitted! (Fallback mode). Please check the Sheet to confirm rows were added.' : '✅ Submitted! Thank you.';
+      success.style.display='block';
+      form.reset(); membersEl.innerHTML=''; ensureAtLeastOneRow();
+      leaderPreview.style.display='none'; leaderPreview.src='';
+      delete leaderPhotoInput.dataset.dataurl;
+    } else {
+      console.error('Submit failed:', result.error);
+      errorBox.textContent = '⚠️ Failed to submit: ' + (result.error || 'Unknown error');
+      errorBox.style.display='block';
+    }
+  });
+
+  // ---------- Minimal test harness (open with ?runTests=1) ----------
+  (function(){
+    const params = new URLSearchParams(location.search); if (!params.get('runTests')) return;
+    const log=(...a)=>console.log('[TEST]',...a); const assert=(c,m)=>{ if(!c) throw new Error('Test failed: '+m); log('✅',m); };
+
+    membersEl.innerHTML=''; ensureAtLeastOneRow();
+    assert(membersEl.children.length===1, 'ensureAtLeastOneRow adds a row');
+
+    document.getElementById('leaderName').value='Leader X';
+    membersEl.querySelector('input[name="memberName"]').value='Dr. A';
+    collectData().then(d=>{
+      assert(d.leaderName==='Leader X', 'collectData leaderName');
+      assert(d.members.length===1 && d.members[0].name==='Dr. A', 'collectData members');
+      assert('leaderPhotoData' in d, 'collectData includes leaderPhotoData');
+    }).then(()=>{
+      let call=0; const of=window.fetch; window.fetch=async()=>{ call++; if(call===1) throw new Error('fail'); return { ok:true }; };
+      return postToSheet({ leaderName:'X', leaderEmail:'', leaderPhotoData:null, members:[{ name:'A', email:'', photoData:null }]})
+        .then(r=>{ assert(r.ok && r.mode==='fallback', 'postToSheet fallback after failure'); window.fetch=of; log('✅ All tests passed'); });
+    });
+  })();
+</script>
+</body>
+</html>
